@@ -13,6 +13,7 @@ type Props = {
   onEditVehicle: (vehicle: Vehicle) => void
   onLogMaintenance: (vehicle: Vehicle) => void
   onDeleteVehicle: (vehicle: Vehicle) => void
+  deleting?: boolean
 }
 
 const CANONICAL_FLEET: Record<
@@ -96,6 +97,7 @@ export default function VehicleList({
   onEditVehicle,
   onLogMaintenance,
   onDeleteVehicle,
+  deleting = false,
 }: Props) {
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('')
@@ -343,6 +345,7 @@ export default function VehicleList({
                           type="button"
                           className="icon-button p-1 hover:text-rose-700 text-slate-400"
                           title="Delete Vehicle"
+                          disabled={deleting}
                           onClick={() => onDeleteVehicle(v)}
                         >
                           <Trash2 size={15} />

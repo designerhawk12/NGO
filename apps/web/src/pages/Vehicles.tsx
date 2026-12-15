@@ -1,5 +1,5 @@
 import { AlertCircle, AlertTriangle, CheckCircle, Clock, Plus, RefreshCw, Truck, Wrench } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Assignment, Driver, Event, Vehicle, VehicleMaintenanceRecord } from '../types'
 import MaintenanceList from '../components/vehicles/MaintenanceList'
 import MaintenanceModal from '../components/vehicles/MaintenanceModal'
@@ -83,6 +83,8 @@ export default function Vehicles({
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null)
   const [modalMode, setModalMode] = useState<'add' | 'edit' | 'detail' | 'maint' | null>(null)
 
+  const deletionInFlight = useRef(false)
+  const [deleting, setDeleting] = useState(false)
   const [loading, setLoading] = useState(() => isLiveAdmin())
   const [error, setError] = useState<string | null>(null)
   const [_summary, setSummary] = useState<FleetSummary | null>(null)
@@ -321,38 +323,41 @@ export default function Vehicles({
   }
 
   const handleDeleteVehicle = async (vehicle: Vehicle) => {
-    if (!window.confirm(`Are you sure you want to delete vehicle ${vehicle.registrationNumber}?`)) {
-      return
-    }
+    if (deletionInFlight.current) return
+    if (!window.confirm(`Are you sure you want to delete vehicle ${vehicle.registrationNumber}?`)) return
+    deletionInFlight.current = true
+    setDeleting(true)
+    let deletionConfirmed = false
     try {
-      const targetId = vehicle.vehicleId || vehicle.registrationNumber
-      try {
-        await apiDeleteVehicle(targetId)
-      } catch (apiErr: any) {
-        if (vehicle.registrationNumber && vehicle.registrationNumber !== targetId) {
-          try {
-            await apiDeleteVehicle(vehicle.registrationNumber)
-          } catch {}
-        }
-      }
-
-      updateParentVehicles(curr => {
-        const remaining = curr.filter(
-          v =>
-            v.vehicleId !== vehicle.vehicleId &&
-            v.registrationNumber.toUpperCase() !== vehicle.registrationNumber.toUpperCase()
-        )
-        if (typeof window !== 'undefined') {
+      if (isLiveAdmin()) {
+        if (!vehicle.vehicleId) throw new Error('Vehicle ID is missing. Refresh the fleet before deleting.')
+        const result = await apiDeleteVehicle(vehicle.vehicleId)
+        if (!result.success) throw new Error('The server did not confirm vehicle deletion.')
+        deletionConfirmed = true
+        const resultVehicles = await apiFetchVehicles()
+        updateParentVehicles(curr => {
+          const refreshed = resultVehicles.items.map(item => toFrontendVehicle(
+            item, curr.find(existing => existing.vehicleId === item.id)
+          ))
+          window.localStorage.setItem('aaharaconnect_vehicles', JSON.stringify(refreshed))
+          return refreshed
+        })
+      } else {
+        updateParentVehicles(curr => {
+          const remaining = curr.filter(item => item !== vehicle)
           window.localStorage.setItem('aaharaconnect_vehicles', JSON.stringify(remaining))
-        }
-        return remaining
-      })
-
-      await loadData()
+          return remaining
+        })
+      }
       notify(`Vehicle ${vehicle.registrationNumber} deleted successfully.`, 'success')
-    } catch (err: any) {
-      const msg = map409ErrorMessage(err)
-      notify(msg || 'Failed to delete vehicle.', 'error')
+    } catch (err: unknown) {
+      const message = map409ErrorMessage(err)
+      notify(deletionConfirmed
+        ? `Vehicle was deleted, but refreshing the fleet failed. Refresh before retrying. ${message}`
+        : message, 'error')
+    } finally {
+      deletionInFlight.current = false
+      setDeleting(false)
     }
   }
 
@@ -494,6 +499,7 @@ export default function Vehicles({
             setModalMode('maint')
           }}
           onDeleteVehicle={handleDeleteVehicle}
+          deleting={deleting}
         />
       ) : (
         <MaintenanceList

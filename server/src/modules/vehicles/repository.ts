@@ -742,7 +742,10 @@ export async function deleteVehicle(id: string, client?: PoolClient) {
       );
     }
 
-    await db.query('DELETE FROM app.vehicles WHERE id = $1', [id]);
+    const deleted = await db.query('DELETE FROM app.vehicles WHERE id = $1 RETURNING id', [id]);
+    if (deleted.rows.length === 0) {
+      throw new HttpError(404, 'NOT_FOUND', 'Vehicle no longer exists. Refresh the fleet.');
+    }
     return true;
   } catch (error) {
     handleVehicleDbError(error);
